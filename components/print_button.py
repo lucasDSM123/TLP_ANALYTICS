@@ -100,9 +100,16 @@ def contexto_legenda_filtros(ignorar=()) -> dict:
     supervisores_sel = _sel("filtro_sel_supervisor", "supervisor")
     tecnicos_sel = _sel("filtro_sel_tecnico", "tecnico")
 
+    # Período do calendário (ini, fim): legenda "01/11/2026 A 30/11/2026" em vez de listar todos os dias.
+    intervalo = st.session_state.get("filtro_data_intervalo")
+    if datas_sel and intervalo and intervalo[0] != intervalo[1] and len(datas_sel) > 1:
+        texto_data = f"{intervalo[0]} A {intervalo[1]}"
+    else:
+        texto_data = " / ".join(datas_sel) if datas_sel else "TODAS AS DATAS"
+
     return {
         "estado": "/".join(estados_sel) if estados_sel else "TODOS",
-        "data": " / ".join(datas_sel) if datas_sel else "TODAS AS DATAS",
+        "data": texto_data,
         "sufixo": sufixo_selecao(clusters_sel, cidades_sel, coordenadores_sel, supervisores_sel, tecnicos_sel, tipos_sel),
         "datas_sel": datas_sel,
     }

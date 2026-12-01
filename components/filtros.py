@@ -59,17 +59,37 @@ def filtros_topo(df: pd.DataFrame, ocultar: tuple = (), mostrar_gestao: bool = F
         ),
     )
 
-    # ---------------- DATA (multi) ----------------
+    # ---------------- DATA (calendário: dia único ou período) ----------------
+    # Seletor de calendário (clica num dia = aquele dia; clica em dois = período).
+    # Vazio = todas as datas. Por compatibilidade com o resto do site (legendas,
+    # Backlog Reparo, Acumulado Mês), `sel_data` continua sendo a lista de datas
+    # "dd/mm/aaaa" selecionadas — aqui, os dias COM DADOS dentro do período.
+    sel_data = []
+    st.session_state["filtro_data_intervalo"] = None
     with col_data:
         if "Data" in df.columns:
-            datas_validas = pd.to_datetime(df["Data"], errors="coerce", dayfirst=True).dropna()
-            if not datas_validas.empty:
-                opcoes_data = [d.strftime("%d/%m/%Y") for d in sorted(datas_validas.dt.date.unique(), reverse=True)]
-                sel_data = st.multiselect("Data", opcoes_data, placeholder="Todas")
-            else:
-                sel_data = []
-        else:
-            sel_data = []
+            datas_col = pd.to_datetime(df["Data"], errors="coerce", dayfirst=True)
+            dias_com_dado = sorted(datas_col.dropna().dt.date.unique())
+            if dias_com_dado:
+                dmin, dmax = dias_com_dado[0], dias_com_dado[-1]
+                # Seleção guardada que ficou fora dos limites (base mudou) quebraria o widget.
+                guardado = st.session_state.get("filtro_data")
+                if guardado:
+                    itens = guardado if isinstance(guardado, (list, tuple)) else [guardado]
+                    if any(d < dmin or d > dmax for d in itens):
+                        del st.session_state["filtro_data"]
+                escolha = st.date_input(
+                    "Data", value=(), min_value=dmin, max_value=dmax,
+                    format="DD/MM/YYYY", key="filtro_data",
+                    help="Clique num dia para ver só ele, ou em dois dias para um período. Vazio = todas as datas.",
+                )
+                marcadas = list(escolha) if isinstance(escolha, (list, tuple)) else ([escolha] if escolha else [])
+                if marcadas:
+                    ini, fim = marcadas[0], marcadas[-1]
+                    sel_data = [d.strftime("%d/%m/%Y") for d in dias_com_dado if ini <= d <= fim]
+                    if not sel_data:  # período sem nenhum dia com dado -> resultado vazio (não "todas")
+                        sel_data = [ini.strftime("%d/%m/%Y")]
+                    st.session_state["filtro_data_intervalo"] = (ini.strftime("%d/%m/%Y"), fim.strftime("%d/%m/%Y"))
 
     # ---------------- ESTADO (multi) ----------------
     with col_estado:
