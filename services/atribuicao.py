@@ -36,9 +36,14 @@ MAPEAMENTO_PADRAO = Path("data") / "Mapeamento_Atribuicao.xlsx"
 FUSO = "America/Sao_Paulo"
 
 # Colunas do quadro = Janela de Serviço da atividade (a mesma coluna "Janela" da base Zeus tratada).
-# Janela vazia ou fora desse padrão cai em SLA.
-HORARIOS = ["08:30 - 10:30", "09:30 - 11:30", "10:30 - 12:30", "12:30 - 18:00",
-            "14:00 - 16:00", "15:00 - 17:00", "16:00 - 18:00", "SLA"]
+# HORARIOS_PADRAO são as janelas que sempre aparecem. Qualquer OUTRA janela válida ("HH:MM - HH:MM",
+# ex.: "09:00 - 11:00", "10:00 - 12:00", "15:30 - 17:30") ganha coluna própria sozinha assim que tiver
+# atividade no período — não precisa mexer no código quando entrar janela nova. Janela vazia ou
+# ilegível cai em SLA (sempre a última coluna).
+SLA = "SLA"
+HORARIOS_PADRAO = ["08:30 - 10:30", "09:30 - 11:30", "10:30 - 12:30", "12:30 - 18:00",
+                   "14:00 - 16:00", "15:00 - 17:00", "16:00 - 18:00", SLA]
+HORARIOS = HORARIOS_PADRAO  # nome antigo, mantido por compatibilidade
 ATIVIDADES_POR_HC = config.META_ATRIBUICAO_ALVO  # 4 atividades por técnico/dia
 # Capacidade por HORÁRIO (célula de cada janela do quadro): um técnico atende 1 atividade por
 # janela. O GAP do horário = atividades - HC do horário (positivo = faltam técnicos naquele
@@ -125,16 +130,38 @@ def _sem_canceladas(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _rotulo_janela(valor) -> str:
-    """Normaliza a Janela de Serviço ("15 - 17", "8:30-10:30"...) para o rótulo da coluna do quadro.
-    O que não for uma das janelas de HORARIOS (ou vier vazio) vira "SLA"."""
+    """Normaliza a Janela de Serviço ("15 - 17", "8:30-10:30", "09 - 11"...) para o rótulo da coluna
+    do quadro ("15:00 - 17:00"). Janela vazia, ilegível ou com horário inválido vira "SLA"."""
     import re
     v = "" if pd.isna(valor) else str(valor).strip()
     m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*-\s*(\d{1,2})(?::(\d{2}))?", v)
     if not m:
-        return "SLA"
+        return SLA
     h1, m1, h2, m2 = m.groups()
-    rotulo = f"{int(h1):02d}:{m1 or '00'} - {int(h2):02d}:{m2 or '00'}"
-    return rotulo if rotulo in HORARIOS else "SLA"
+    ini = int(h1) * 60 + int(m1 or 0)
+    fim = int(h2) * 60 + int(m2 or 0)
+    if int(h1) > 23 or int(h2) > 24 or int(m1 or 0) > 59 or int(m2 or 0) > 59 or fim <= ini:
+        return SLA
+    return f"{int(h1):02d}:{m1 or '00'} - {int(h2):02d}:{m2 or '00'}"
+
+
+def _chave_horario(rotulo: str) -> tuple:
+    """Ordem cronológica das colunas: pelo início, depois pelo fim; SLA por último."""
+    if rotulo == SLA:
+        return (1, 0, 0)
+    ini, fim = (p.strip() for p in rotulo.split("-"))
+    minutos = lambda t: int(t[:2]) * 60 + int(t[3:5])
+    return (0, minutos(ini), minutos(fim))
+
+
+def horarios_do_quadro(ativ: pd.DataFrame | None = None) -> list[str]:
+    """Colunas do quadro: as janelas padrão + qualquer outra janela que tenha atividade em `ativ`
+    (todas as linhas passadas, de todos os dias/estados que se queira comparar), em ordem cronológica
+    e com SLA no fim. Passe o MESMO `ativ` para todos os dias pra os quadros ficarem com as mesmas colunas."""
+    extras: set[str] = set()
+    if ativ is not None and not ativ.empty and "horario" in ativ.columns:
+        extras = set(ativ["horario"].dropna().astype(str)) - set(HORARIOS_PADRAO)
+    return sorted(set(HORARIOS_PADRAO) | extras, key=_chave_horario)
 
 
 def hc_dashboard(tecnicos: pd.DataFrame) -> int:
@@ -292,12 +319,12 @@ def _gap_horario(atividades: int, hc: int) -> int:
 
 
 def _linha(tipo: str, cluster: str, bucket: str, vals: list[int], hc: int, gap_modo: str,
-           hc_horario: list[int]) -> dict:
+           hc_horario: list[int], horarios: list[str]) -> dict:
     total = int(sum(vals))
     esperado = total / ATIVIDADES_POR_HC
     linha = {"tipo": tipo, "cluster": cluster, "bucket": bucket}
-    linha.update(dict(zip(HORARIOS, (int(v) for v in vals))))
-    for h, v, hc_h in zip(HORARIOS, vals, hc_horario):
+    linha.update(dict(zip(horarios, (int(v) for v in vals))))
+    for h, v, hc_h in zip(horarios, vals, hc_horario):
         linha[f"HC_{h}"] = int(hc_h)
         linha[f"GAP_{h}"] = _gap_horario(int(v), int(hc_h))
     linha.update({
@@ -310,10 +337,11 @@ def _linha(tipo: str, cluster: str, bucket: str, vals: list[int], hc: int, gap_m
     return linha
 
 
-def _somar(tipo: str, cluster: str, filhos: list[dict], hc_distinto: int | None = None) -> dict:
+def _somar(tipo: str, cluster: str, filhos: list[dict], horarios: list[str],
+           hc_distinto: int | None = None) -> dict:
     linha = {"tipo": tipo, "cluster": cluster, "bucket": ""}
-    colunas_horario = [f"{p}_{h}" for h in HORARIOS for p in ("HC", "GAP")]
-    for col in HORARIOS + colunas_horario + ["TOTAL", "HC", "GAP", "HC_NEC"]:
+    colunas_horario = [f"{p}_{h}" for h in horarios for p in ("HC", "GAP")]
+    for col in horarios + colunas_horario + ["TOTAL", "HC", "GAP", "HC_NEC"]:
         linha[col] = int(sum(f[col] for f in filhos))
     if hc_distinto is not None:
         duplicados = linha["HC"] - int(hc_distinto)
@@ -323,11 +351,14 @@ def _somar(tipo: str, cluster: str, filhos: list[dict], hc_distinto: int | None 
     return linha
 
 
-def calcular_quadro(ativ_dia: pd.DataFrame, estado: str) -> pd.DataFrame:
+def calcular_quadro(ativ_dia: pd.DataFrame, estado: str, horarios: list[str] | None = None) -> pd.DataFrame:
     """Quadro de um estado num dia: uma linha por bucket, subtotal por cluster e
-    TOTAL GERAL. Colunas: tipo (bucket|cluster|geral), cluster, bucket, HORARIOS...,
-    TOTAL, HC, GAP, HC_NEC, ATRIB."""
+    TOTAL GERAL. Colunas: tipo (bucket|cluster|geral), cluster, bucket, uma por janela
+    (`horarios`), TOTAL, HC, GAP, HC_NEC, ATRIB. Sem `horarios`, usa as janelas padrão
+    + as que aparecem nas atividades do dia (ver `horarios_do_quadro`)."""
     regra = REGRAS[estado]
+    if horarios is None:
+        horarios = horarios_do_quadro(ativ_dia)
     a = ativ_dia[ativ_dia["estado"] == estado]
     ativas = _ativas(a)
     demanda = ativas[ativas["contar"].isin(regra["contar_demanda"])]
@@ -338,7 +369,7 @@ def calcular_quadro(ativ_dia: pd.DataFrame, estado: str) -> pd.DataFrame:
     tecnicos_ativos = ativas[ativas["contar"].isin(CONTAR_HC)].assign(_k=lambda d: d["recurso"].map(_norm))
 
     cont = (demanda.groupby(["bucket", "horario"]).size().unstack(fill_value=0)
-            .reindex(columns=HORARIOS, fill_value=0))
+            .reindex(columns=horarios, fill_value=0))
     hcs = {b: hc_dashboard(g) for b, g in tecnicos.groupby("bucket")}
     # HC por janela: mesma fórmula, só com quem tem atividade ativa naquela janela, no bucket.
     hcs_horario = {(b, h): hc_dashboard(g) for (b, h), g in tecnicos_ativos.groupby(["bucket", "horario"])}
@@ -348,16 +379,18 @@ def calcular_quadro(ativ_dia: pd.DataFrame, estado: str) -> pd.DataFrame:
     for cluster, buckets in LAYOUT[estado]:
         filhos = []
         for b in buckets:
-            vals = [cont.loc[b, h] if b in cont.index else 0 for h in HORARIOS]
-            hc_h = [hcs_horario.get((b, h), 0) for h in HORARIOS]
-            filhos.append(_linha("bucket", cluster, b, vals, int(hcs.get(b, 0)), regra["gap"], hc_h))
+            vals = [cont.loc[b, h] if b in cont.index else 0 for h in horarios]
+            hc_h = [hcs_horario.get((b, h), 0) for h in horarios]
+            filhos.append(_linha("bucket", cluster, b, vals, int(hcs.get(b, 0)), regra["gap"], hc_h, horarios))
         hc_cluster = hc_dashboard(tecnicos[tecnicos["bucket"].isin(buckets)])
-        linhas += filhos + [_somar("cluster", cluster, filhos, hc_cluster)]
+        linhas += filhos + [_somar("cluster", cluster, filhos, horarios, hc_cluster)]
         buckets_linhas += filhos
     todos_buckets = [b for _, bs in LAYOUT[estado] for b in bs]
     hc_geral = hc_dashboard(tecnicos[tecnicos["bucket"].isin(todos_buckets)])
-    linhas.append(_somar("geral", "TOTAL GERAL", buckets_linhas, hc_geral))
-    return pd.DataFrame(linhas)
+    linhas.append(_somar("geral", "TOTAL GERAL", buckets_linhas, horarios, hc_geral))
+    quadro = pd.DataFrame(linhas)
+    quadro.attrs["horarios"] = list(horarios)  # a tabela lê as colunas daqui
+    return quadro
 
 
 def fora_do_quadro(ativ_dia: pd.DataFrame, estado: str) -> pd.DataFrame:

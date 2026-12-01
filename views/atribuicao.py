@@ -8,7 +8,7 @@ from components.print_button import area_com_print
 from components.tabela_atribuicao import tabela_quadro, tabela_resumo_dias
 from services.atribuicao import (
     ATIVIDADES_POR_HC, REGRAS, atividades_da_zeus, calcular_quadro, carregar_atividades,
-    carregar_mapeamento, combinar_fontes, fora_do_quadro, hoje_local, perfis_por_tecnico,
+    carregar_mapeamento, combinar_fontes, fora_do_quadro, hoje_local, horarios_do_quadro, perfis_por_tecnico,
     recursos_sem_cadastro, rotulo_dia, tecnicos_sem_perfil,
 )
 
@@ -74,12 +74,14 @@ def render(df, indicadores):
         f"(arredondado pra cima) · GAP = HC NEC − HC (positivo = faltam técnicos; negativo = sobra) · "
         f"ATRIB. = atividades por técnico. Nos dias futuros o HC ainda é baixo porque os técnicos "
         f"não foram todos alocados. Atividades canceladas e suspensas são ignoradas. As colunas são a Janela de Serviço da atividade (janela inteira, não só o início; "
-        f"janela vazia ou fora do padrão entra em SLA). Nas linhas de bucket aparece só o nº de "
+        f"janelas novas ganham coluna própria; janela vazia ou ilegível entra em SLA). Nas linhas de bucket aparece só o nº de "
         f"atividades; nos totais, atividades / HC da janela = atividades por técnico e o GAP da janela "
         f"(atividades − HC, com 1 atividade por técnico por janela; positivo = faltam técnicos naquela janela)."
     )
 
-    quadros = [(f"{rotulo_dia(d)} · {_dd_mm(d)}", calcular_quadro(ativ[ativ["dia"] == d], estado)) for d in dias]
+    # Mesmas colunas de janela nos 3 dias (padrão + qualquer janela nova com atividade no estado).
+    horarios = horarios_do_quadro(ativ[ativ["estado"] == estado])
+    quadros = [(f"{rotulo_dia(d)} · {_dd_mm(d)}", calcular_quadro(ativ[ativ["dia"] == d], estado, horarios)) for d in dias]
 
     # --------------------------------------------------------------
     # Resumo: HC necessário por dia (cards) + por cluster (tabela)

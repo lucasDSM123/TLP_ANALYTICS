@@ -7,7 +7,7 @@ import config
 from components.estilo_tabela import (
     CABECALHO_BG, SUBTOTAL_BG, TOTAL_BG, pill, pill_contraste, pill_total, wrapper_tabela,
 )
-from services.atribuicao import HORARIOS
+from services.atribuicao import HORARIOS_PADRAO
 
 
 def _dec(valor: float) -> str:
@@ -89,11 +89,13 @@ def nota_carga_por_tecnico():
     )
 
 
-def tabela_quadro(quadro: pd.DataFrame):
-    """Quadro de um dia: Cluster > Bucket × horário, com TOTAL, HC, GAP, HC NEC e Atribuição."""
+def tabela_quadro(quadro: pd.DataFrame, horarios: list[str] | None = None):
+    """Quadro de um dia: Cluster > Bucket × horário, com TOTAL, HC, GAP, HC NEC e Atribuição.
+    As colunas de janela vêm de `horarios` ou, se omitido, do próprio quadro (`calcular_quadro`)."""
     if quadro.empty:
         st.info("Sem dados para este dia.")
         return
+    HORARIOS = horarios or quadro.attrs.get("horarios") or HORARIOS_PADRAO
 
     cab = (
         "<th style='text-align:center;'>CLUSTER</th><th style='text-align:left;'>BUCKET</th>"
@@ -151,7 +153,7 @@ def tabela_quadro(quadro: pd.DataFrame):
             linhas.append(f"<tr style='{TOTAL_BG()}'>{''.join(cel)}</tr>")
 
     tabela = (
-        f"<table style='width:100%; min-width:1500px; border-collapse:collapse; font-size:13.5px; "
+        f"<table style='width:100%; min-width:{1500 + 70 * max(0, len(HORARIOS) - 8)}px; border-collapse:collapse; font-size:13.5px; "
         f"color:{config.TEXT}; text-align:center;'>"
         f"<thead><tr style='{CABECALHO_BG()}'>{cab}</tr></thead><tbody>{''.join(linhas)}</tbody></table>"
     )
