@@ -280,6 +280,11 @@ def preparar_atividades(raw: pd.DataFrame, mapa: dict) -> pd.DataFrame:
 @st.cache_data(show_spinner=False, ttl=300)
 def carregar_atividades() -> pd.DataFrame:
     """Atividades dos próximos dias gravadas no Neon (vazio se ainda não houve upload)."""
+    return carregar_atividades_sem_cache()
+
+
+def carregar_atividades_sem_cache() -> pd.DataFrame:
+    """Mesma leitura de `carregar_atividades`, sem o cache do Streamlit (scripts como o congelar_atribuicao.py)."""
     try:
         df = ler_dados_do_neon(TABELA)
     except Exception:
@@ -292,8 +297,20 @@ def carregar_atividades() -> pd.DataFrame:
     return df.dropna(subset=["dia"])
 
 
+def agora_local() -> pd.Timestamp:
+    """Data/hora atual no fuso de Brasília (sem timezone)."""
+    return pd.Timestamp.now(tz=FUSO).tz_localize(None)
+
+
 def hoje_local():
-    return pd.Timestamp.now(tz=FUSO).tz_localize(None).date()
+    return agora_local().date()
+
+
+def montar_atividades(zeus: pd.DataFrame, ofsc: pd.DataFrame, mapa: dict, hoje) -> pd.DataFrame:
+    """Atividades que alimentam o quadro: hoje (e antes) vem da base Zeus tratada (igual ao Dashboard);
+    dias futuros vêm do OFSC. Usado pela aba Atribuição e pelo congelamento das 18:00 — os dois
+    enxergam exatamente os mesmos números."""
+    return combinar_fontes(ofsc, atividades_da_zeus(zeus, mapa), perfis_por_tecnico(zeus), hoje)
 
 
 def rotulo_dia(dia) -> str:

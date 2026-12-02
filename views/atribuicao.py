@@ -7,15 +7,28 @@ from components.header import secao_titulo
 from components.print_button import area_com_print
 from components.tabela_atribuicao import tabela_quadro, tabela_resumo_dias
 from services.atribuicao import (
-    ATIVIDADES_POR_HC, REGRAS, atividades_da_zeus, calcular_quadro, carregar_atividades,
-    carregar_mapeamento, combinar_fontes, fora_do_quadro, hoje_local, horarios_do_quadro, perfis_por_tecnico,
+    ATIVIDADES_POR_HC, REGRAS, calcular_quadro, carregar_atividades,
+    carregar_mapeamento, fora_do_quadro, hoje_local, horarios_do_quadro, montar_atividades,
     recursos_sem_cadastro, rotulo_dia, tecnicos_sem_perfil,
 )
+from services.atribuicao_congelada import ler_anterior, ler_do_dia
 
 
 @st.cache_data(show_spinner=False, ttl=300)
 def _mapeamento():
     return carregar_mapeamento()
+
+
+@st.cache_data(show_spinner=False, ttl=300)
+def _congelada_anterior(estado: str, hoje):
+    """Matriz congelada às 18:00 do dia anterior (D-1) — vazia se ainda não houve congelamento."""
+    return ler_anterior(estado, hoje, hora=18)
+
+
+@st.cache_data(show_spinner=False, ttl=300)
+def _congelada_7h(estado: str, hoje):
+    """Matriz congelada às 07:00 de hoje — vazia se o congelamento das 7h ainda não rodou hoje."""
+    return ler_do_dia(estado, hoje, hora=7)
 
 
 def _dd_mm(dia) -> str:
@@ -42,8 +55,7 @@ def render(df, indicadores):
     # `df` aqui é a base inteira, sem os filtros do topo.
     hoje = hoje_local()
     ofsc = carregar_atividades()
-    zeus_ativ = atividades_da_zeus(df, _mapeamento())
-    ativ = combinar_fontes(ofsc, zeus_ativ, perfis_por_tecnico(df), hoje)
+    ativ = montar_atividades(df, ofsc, _mapeamento(), hoje)
     if ativ.empty:
         st.warning(
             "Ainda não há dados de Atribuição no banco. Rode o `atribuição.py` (baixa os arquivos do OFSC) "
@@ -83,6 +95,31 @@ def render(df, indicadores):
     horarios = horarios_do_quadro(ativ[ativ["estado"] == estado])
     quadros = [(f"{rotulo_dia(d)} · {_dd_mm(d)}", calcular_quadro(ativ[ativ["dia"] == d], estado, horarios)) for d in dias]
 
+    # Congeladas (só as duas fotos mais recentes são guardadas; não acumula):
+    #   • D-1 · 18h  = a matriz de ontem no fim do dia
+    #   • D0 · 7h    = a matriz de hoje logo cedo (para comparar com o D0 ao vivo)
+    # Entram antes do D0 ao vivo, nessa ordem, nos cards, no resumo e nas abas de detalhe.
+    dias_quadros = list(dias)  # dia de cada quadro, na mesma ordem de `quadros`
+    sufixos_leg = [""] * len(dias)  # texto extra da legenda do "Copiar imagem" de cada quadro
+    avisos = []
+    inseridos = 0
+    for fechamento, hora_f, buscar in (("D-1", 18, _congelada_anterior), ("D0", 7, _congelada_7h)):
+        c = buscar(estado, hoje)
+        if not c:
+            avisos.append(f"{fechamento} {hora_f}h: ainda não congelada")
+            continue
+        q_c = c["quadro"]
+        q_c.attrs["horarios"] = c["horarios"]
+        dia_c = c["dia"]
+        nome = fechamento if fechamento == "D0" or (hoje - dia_c).days == 1 else "Último fechamento"
+        quadros.insert(inseridos, (f"{nome} · {_dd_mm(dia_c)} ({hora_f}h)", q_c))
+        dias_quadros.insert(inseridos, dia_c)
+        sufixos_leg.insert(inseridos, f" (CONGELADA {hora_f}H)")
+        avisos.append(f"{nome} {hora_f}h: congelada em {c['congelado_em']}")
+        inseridos += 1
+    st.caption("🧊 Matrizes congeladas — " + " · ".join(avisos)
+               + ". Não mudam mais; são gravadas pelo `congelar_atribuicao.py` após as atualizações das 7h e das 18h.")
+
     # --------------------------------------------------------------
     # Resumo: HC necessário por dia (cards) + por cluster (tabela)
     # --------------------------------------------------------------
@@ -109,11 +146,11 @@ def render(df, indicadores):
     # --------------------------------------------------------------
     secao_titulo("Detalhe por bucket", "Atividades por janela de serviço, HC atual, GAP e HC necessário")
     abas = st.tabs([rotulo for rotulo, _ in quadros])
-    for aba, d, (rotulo, q) in zip(abas, dias, quadros):
+    for aba, d, sufixo, (rotulo, q) in zip(abas, dias_quadros, sufixos_leg, quadros):
         with aba:
             with area_com_print(
-                f"atribuicao_quadro_{estado}_{d.isoformat()}", nome_arquivo=f"atribuicao_{estado}_{d.isoformat()}",
-                **_leg(f"ATRIBUIÇÃO {rotulo_dia(d)} - {estado}", d.strftime("%d/%m/%Y"), hora),
+                f"atribuicao_quadro_{estado}_{rotulo}", nome_arquivo=f"atribuicao_{estado}_{d.isoformat()}{sufixo.strip().replace(' ', '_').strip('()')}",
+                **_leg(f"ATRIBUIÇÃO {rotulo_dia(d)} - {estado}" + sufixo, d.strftime("%d/%m/%Y"), hora),
             ):
                 tabela_quadro(q)
 

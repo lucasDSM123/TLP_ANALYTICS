@@ -162,7 +162,7 @@ def tabela_quadro(quadro: pd.DataFrame, horarios: list[str] | None = None):
 
 
 def tabela_resumo_dias(quadros: list[tuple[str, pd.DataFrame]]):
-    """Resumo por cluster dos dias lado a lado (D0, D+1, D+2): Atividades, HC NEC, HC e GAP."""
+    """Resumo por cluster dos dias lado a lado (D-1 congelado, D0, D+1, D+2): Atividades, HC NEC, HC e GAP."""
     if not quadros:
         st.info("Sem dados.")
         return
@@ -176,7 +176,7 @@ def tabela_resumo_dias(quadros: list[tuple[str, pd.DataFrame]]):
         for _ in quadros
     )
 
-    base = quadros[0][1]
+    base = quadros[-1][1]  # um dia ao vivo (o D-1 congelado, se houver, vem antes)
     nomes = [(r["cluster"], r["tipo"]) for _, r in base.iterrows() if r["tipo"] in ("cluster", "geral")]
     linhas = []
     for idx, (nome, tipo) in enumerate(nomes):
@@ -185,8 +185,12 @@ def tabela_resumo_dias(quadros: list[tuple[str, pd.DataFrame]]):
             f"<td style='text-align:left; font-weight:800; color:{'#FFFFFF' if eh_total else config.TEXT};'>{nome}</td>"
         ]
         for _, q in quadros:
-            r = q[(q["tipo"] == tipo) & (q["cluster"] == nome)].iloc[0]
+            sel = q[(q["tipo"] == tipo) & (q["cluster"] == nome)]
             esq = f"border-left:2px solid {'rgba(255,255,255,0.35)' if eh_total else config.CARD_BORDER};"
+            if sel.empty:  # cluster que não existia na matriz congelada
+                cel += [f"<td style='{esq}'>—</td>", "<td>—</td>", "<td>—</td>", "<td>—</td>"]
+                continue
+            r = sel.iloc[0]
             if eh_total:
                 cel += [
                     f"<td style='{esq}'>{pill_total(r['TOTAL'])}</td>", f"<td>{pill_total(r['HC_NEC'])}</td>",
