@@ -518,21 +518,51 @@ class Indicadores:
             return 0.0
         return self._pu_vivo_scope(self._fatia("BA-TT-Real", valor))
 
-    @staticmethod
-    def calcular_projecao_pu_vivo(pu_vivo_valor: float, projecao: float, ok: float) -> float:
-        """
-        PROJEÇÃO PU VIVO = PU VIVO x (PROJEÇÃO / CONCLUÍDO OK).
+    # Status que ainda podem virar conclusão no dia (atividades na esteira do técnico).
+    _STATUS_PENDENTES = ("Não Iniciada", "Iniciada", "em rota")
 
-        Mesmo raciocínio da PROJEÇÃO PU do site (que projeta o resultado do
-        dia a partir do ritmo atual), só que aplicado em cima do PU VIVO:
-        o fator de projeção (Projeção / OK) multiplica o PU VIVO atual.
-        Equivale a: (Projeção x peso médio por atividade) / técnicos únicos
-        que concluíram algo no escopo. Sem nenhuma conclusão (OK = 0) não há
-        base para projetar o PU VIVO, então retorna 0.0.
+    def _fator_tecnicos_scope(self, df_scope: pd.DataFrame) -> float:
+        """
+        Fator de crescimento do DENOMINADOR do PU VIVO até o fim do dia:
+            técnicos que concluirão algo (projetado) / técnicos que já concluíram.
+
+        O PU VIVO = soma dos pesos das concluídas / técnicos únicos com conclusão. Na projeção o
+        numerador cresce (Proj. / OK), mas o denominador também: quem ainda tem atividade na
+        esteira (não iniciada, iniciada, em rota) tende a concluir algo até o fim do dia. Sem isso
+        a projeção infla durante o dia. No fechamento não sobra atividade pendente, então o
+        fator é 1 e a conta é a mesma de antes.
+        """
+        if df_scope.empty or not self._tem_peso():
+            return 1.0
+        df_real = df_scope
+        if "Contratada" in df_real.columns:
+            df_real = df_real[df_real["Contratada"] != "BUCKET TLP"]
+        ja = set(df_real.loc[df_real["Status"] == "Concluída", "Técnico"].dropna())
+        if not ja:
+            return 1.0
+        pendentes = set(df_real.loc[df_real["Status"].isin(self._STATUS_PENDENTES), "Técnico"].dropna())
+        return len(ja | pendentes) / len(ja)
+
+    def fator_tecnicos_pu_vivo_lado(self, lado) -> float:
+        """Fator do denominador do PU VIVO dentro do filtro 'Lado' = lado (matrizes por cluster etc.)."""
+        if "Lado" not in self._d.columns:
+            return 1.0
+        return self._fator_tecnicos_scope(self._fatia("Lado", lado))
+
+    @staticmethod
+    def calcular_projecao_pu_vivo(pu_vivo_valor: float, projecao: float, ok: float,
+                                  fator_tecnicos: float = 1.0) -> float:
+        """
+        PROJEÇÃO PU VIVO = PU VIVO x (PROJEÇÃO / CONCLUÍDO OK) / FATOR_TÉCNICOS.
+
+        O numerador do PU VIVO (soma dos pesos) cresce com o fator de projeção (Projeção / OK),
+        e o denominador (técnicos com conclusão) cresce com `fator_tecnicos` — veja
+        `_fator_tecnicos_scope`. No fechamento fator_tecnicos = 1 e a fórmula é a original.
+        Sem nenhuma conclusão (OK = 0) não há base para projetar, então retorna 0.0.
         """
         if not ok or not pu_vivo_valor:
             return 0.0
-        return float(pu_vivo_valor) * (float(projecao) / float(ok))
+        return float(pu_vivo_valor) * (float(projecao) / float(ok)) / max(float(fator_tecnicos), 1.0)
 
     def projecao_pu_vivo(self):
         """PROJEÇÃO PU VIVO geral + BA/TT (segmentação por 'Lado', igual a pu_vivo())."""
@@ -540,9 +570,12 @@ class Indicadores:
         projecao = self.projecao()
         concluido = self.concluido()
         return {
-            "GERAL": self.calcular_projecao_pu_vivo(pu_vivo["GERAL"], projecao["GERAL"], concluido["OK"]),
-            "BA": self.calcular_projecao_pu_vivo(pu_vivo["BA"], projecao["BA"], concluido["OK_BA"]),
-            "TT": self.calcular_projecao_pu_vivo(pu_vivo["TT"], projecao["TT"], concluido["OK_TT"]),
+            "GERAL": self.calcular_projecao_pu_vivo(
+                pu_vivo["GERAL"], projecao["GERAL"], concluido["OK"], self._fator_tecnicos_scope(self._d)),
+            "BA": self.calcular_projecao_pu_vivo(
+                pu_vivo["BA"], projecao["BA"], concluido["OK_BA"], self.fator_tecnicos_pu_vivo_lado("BA")),
+            "TT": self.calcular_projecao_pu_vivo(
+                pu_vivo["TT"], projecao["TT"], concluido["OK_TT"], self.fator_tecnicos_pu_vivo_lado("TT")),
         }
 
     def projecao_pu(self):

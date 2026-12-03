@@ -378,9 +378,9 @@ def matriz_producao(df: pd.DataFrame, lado: str, coluna_grupo: str = "Cluster") 
         # só que com a fórmula do Backoffice Regional Sul (Vivo). Ver
         # services/indicadores.py -> pu_vivo_lado().
         pu_vivo = ind_lado.pu_vivo_lado(lado)
-        # PROJ. PU VIVO = PU VIVO x (Proj. / OK) da própria linha.
+        # PROJ. PU VIVO = PU VIVO x (Proj. / OK) / fator de técnicos (denominador também cresce até o fim do dia).
         projecao_pu_vivo = Indicadores.calcular_projecao_pu_vivo(
-            pu_vivo, projecao["GERAL"], concluido["OK"]
+            pu_vivo, projecao["GERAL"], concluido["OK"], ind_lado.fator_tecnicos_pu_vivo_lado(lado)
         )
 
         # EFICÁCIA da matriz = OK / Caixa Total, sempre no mesmo contexto
@@ -523,7 +523,7 @@ def matriz_producao_cluster_cidade(
         pu = ind_lado.pu_lado(lado)
         pu_vivo = ind_lado.pu_vivo_lado(lado)
         projecao_pu_vivo = Indicadores.calcular_projecao_pu_vivo(
-            pu_vivo, projecao["GERAL"], concluido["OK"]
+            pu_vivo, projecao["GERAL"], concluido["OK"], ind_lado.fator_tecnicos_pu_vivo_lado(lado)
         )
 
         # EFICÁCIA da matriz = OK / Caixa Total, no mesmo contexto (Lado)

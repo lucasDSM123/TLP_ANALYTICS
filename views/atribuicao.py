@@ -11,7 +11,7 @@ from services.atribuicao import (
     carregar_mapeamento, fora_do_quadro, hoje_local, horarios_do_quadro, montar_atividades,
     recursos_sem_cadastro, rotulo_dia, tecnicos_sem_perfil,
 )
-from services.atribuicao_congelada import HORAS_CONGELAMENTO, ler_anterior
+from services.atribuicao_congelada import ler_anterior, ler_do_dia
 
 
 @st.cache_data(show_spinner=False, ttl=300)
@@ -20,9 +20,15 @@ def _mapeamento():
 
 
 @st.cache_data(show_spinner=False, ttl=300)
-def _congelada_anterior(estado: str, hoje, hora: int):
-    """Matriz congelada às `hora` (7 ou 18) do dia anterior (D-1) — vazia se ainda não houve congelamento."""
-    return ler_anterior(estado, hoje, hora=hora)
+def _congelada_anterior(estado: str, hoje):
+    """Matriz congelada às 18:00 do dia anterior (D-1) — vazia se ainda não houve congelamento."""
+    return ler_anterior(estado, hoje, hora=18)
+
+
+@st.cache_data(show_spinner=False, ttl=300)
+def _congelada_7h(estado: str, hoje):
+    """Matriz congelada às 07:00 de hoje — vazia se o congelamento das 7h ainda não rodou hoje."""
+    return ler_do_dia(estado, hoje, hora=7)
 
 
 def _dd_mm(dia) -> str:
@@ -89,31 +95,30 @@ def render(df, indicadores):
     horarios = horarios_do_quadro(ativ[ativ["estado"] == estado])
     quadros = [(f"{rotulo_dia(d)} · {_dd_mm(d)}", calcular_quadro(ativ[ativ["dia"] == d], estado, horarios)) for d in dias]
 
-    # Congeladas D-1 (não acumula: só o dia anterior fica guardado):
-    #   • D-1 · 7h  = como a atribuição de ontem COMEÇOU (matriz de ontem às 07:00)
-    #   • D-1 · 18h = como ela TERMINOU (matriz de ontem às 18:00)
-    # Entram antes do D0 ao vivo — que continua volátil — nos cards, no resumo e nas abas de detalhe.
+    # Congeladas (só as duas fotos mais recentes são guardadas; não acumula):
+    #   • D-1 · 18h  = a matriz de ontem no fim do dia
+    #   • D0 · 7h    = a matriz de hoje logo cedo (para comparar com o D0 ao vivo)
+    # Entram antes do D0 ao vivo, nessa ordem, nos cards, no resumo e nas abas de detalhe.
     dias_quadros = list(dias)  # dia de cada quadro, na mesma ordem de `quadros`
     sufixos_leg = [""] * len(dias)  # texto extra da legenda do "Copiar imagem" de cada quadro
     avisos = []
     inseridos = 0
-    for hora_f in sorted(HORAS_CONGELAMENTO):
-        c = _congelada_anterior(estado, hoje, hora_f)
+    for fechamento, hora_f, buscar in (("D-1", 18, _congelada_anterior), ("D0", 7, _congelada_7h)):
+        c = buscar(estado, hoje)
         if not c:
-            avisos.append(f"{hora_f}h: ainda não congelada")
+            avisos.append(f"{fechamento} {hora_f}h: ainda não congelada")
             continue
         q_c = c["quadro"]
         q_c.attrs["horarios"] = c["horarios"]
         dia_c = c["dia"]
-        nome = "D-1" if (hoje - dia_c).days == 1 else "Último fechamento"
+        nome = fechamento if fechamento == "D0" or (hoje - dia_c).days == 1 else "Último fechamento"
         quadros.insert(inseridos, (f"{nome} · {_dd_mm(dia_c)} ({hora_f}h)", q_c))
         dias_quadros.insert(inseridos, dia_c)
         sufixos_leg.insert(inseridos, f" (CONGELADA {hora_f}H)")
         avisos.append(f"{nome} {hora_f}h: congelada em {c['congelado_em']}")
         inseridos += 1
-    st.caption("🧊 D-1 congelado (início x fim da atribuição de ontem) — " + " · ".join(avisos)
-               + ". Não muda mais; gravado pelo `congelar_atribuicao.py` após as atualizações das 7h e das 18h. "
-               "D0, D+1 e D+2 seguem ao vivo.")
+    st.caption("🧊 Matrizes congeladas — " + " · ".join(avisos)
+               + ". Não mudam mais; são gravadas pelo `congelar_atribuicao.py` após as atualizações das 7h e das 18h.")
 
     # --------------------------------------------------------------
     # Resumo: HC necessário por dia (cards) + por cluster (tabela)
