@@ -1,8 +1,9 @@
 """
 Congela a matriz de Atribuição nas atualizações das 07:00 e das 18:00.
 
-    • 18:00 → no dia seguinte aparece na aba como "D-1 · dd/mm (18h)".
-    • 07:00 → aparece no mesmo dia como "D0 · dd/mm (7h)", ao lado do D0 ao vivo.
+    • 07:00 → como a atribuição do dia COMEÇOU; 18:00 → como TERMINOU.
+    • No dia seguinte a aba mostra as duas como "D-1 · dd/mm (7h)" e "D-1 · dd/mm (18h)".
+      A matriz principal (D0, D+1, D+2) continua ao vivo.
 
 Roda DEPOIS de cada atualização (ex.: Agendador do Windows às 07:10 e às 18:10, ou no fim do
 orquestrador Zeus desses horários). Lê do Neon a base Zeus tratada + as atividades do OFSC, monta a
@@ -81,8 +82,7 @@ def executar(hora: int | None, forcar: bool, dry_run: bool) -> bool:
         return True
 
     n = congelar(hoje, hora, quadros, congelado_em=f"{agora:%d/%m/%Y %H:%M}", sobrescrever=forcar)
-    destino = "amanhã aparece como D-1" if hora == max(HORAS_CONGELAMENTO) else "já aparece hoje como D0 (7h)"
-    print(f"🧊 Matriz das {hora:02d}:00 de {hoje:%d/%m/%Y} congelada ({n} estado(s) gravado(s)); {destino}.")
+    print(f"🧊 Matriz das {hora:02d}:00 de {hoje:%d/%m/%Y} congelada ({n} estado(s) gravado(s)); amanhã aparece como D-1 ({hora}h).")
     return True
 
 

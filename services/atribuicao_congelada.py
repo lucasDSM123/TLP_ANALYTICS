@@ -2,11 +2,12 @@
 Matrizes de Atribuição "congeladas" nas atualizações das 07:00 e das 18:00.
 
 Duas fotos por dia, gravadas pelo `congelar_atribuicao.py` logo depois de cada atualização:
-    • 18:00 → a matriz de HOJE no fim do dia. No dia seguinte a aba mostra como "D-1 · dd/mm (18h)".
-    • 07:00 → a matriz de HOJE logo cedo. A aba mostra como "D0 · dd/mm (7h)", ao lado do D0 ao vivo,
-      para comparar como o dia começou x como está agora.
+    • 07:00 → como a atribuição do dia COMEÇOU.
+    • 18:00 → como ela TERMINOU.
+No dia seguinte a aba mostra as duas como "D-1 · dd/mm (7h)" e "D-1 · dd/mm (18h)", antes do D0 que
+segue ao vivo (a matriz principal nunca é congelada).
 
-Não acumula histórico: de cada horário ficam só os 2 dias mais recentes (o exibido + o recém-gravado);
+Não acumula histórico: de cada horário ficam só os 2 dias mais recentes (o de ontem, exibido, + o de hoje, recém-gravado);
 o resto é apagado a cada congelamento.
 
 Tabela no Neon (criada sozinha na primeira vez): atribuicao_congelamentos
