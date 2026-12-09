@@ -10,11 +10,13 @@ from components.charts import (
     grafico_eficacia_diaria, grafico_produtividade_diaria, cabecalho_grafico_combo, opcoes_grafico,
 )
 from components.tabelas import tabela_fechamento_diario, tabela_consolidado_grupo, tabela_comparativo_mensal
+from components.tabela_matriz_diaria import cards_matriz_diaria, tabela_matriz_diaria
 from components.print_button import (
     agora_local, area_com_print, eh_legenda_producao, legenda_filtros, sanitizar_chave,
 )
 from services.grupos import serie_diaria_por_grupo, resumo_mes_por_grupo, resumo_mes_total, _linha_resumo_soma
 from services import historico_mensal
+from services.matriz_diaria import kpis_matriz, montar_matriz_diaria
 from services.loader import carregar_base
 from services.chegada import (
     calcular_indicador_chegada, resumo_geral as resumo_geral_chegada, percentual_dentro_por_grupo,
@@ -271,6 +273,21 @@ def _secao_por_dimensao(df, mes_sel):
                 if mapa_chegada:
                     linha_total["% Chegada"] = mapa_chegada.get(grupo)
                 cor = _cor_grupo(i, grupo, coluna_grupo)
+
+                # ====== VISÃO DIÁRIA (dias nas colunas): Chegada / HC / Atribuição / Média ======
+                # Usa a própria série do grupo (já com % Chegada) — mesmos números das tabelas abaixo.
+                if mes_sel:
+                    ano_mat, mes_mat = mes_sel
+                else:
+                    ano_mat, mes_mat = df_dia_grupo["Data"].max().year, df_dia_grupo["Data"].max().month
+                matriz_dia = montar_matriz_diaria(df_dia_grupo, ano_mat, mes_mat)
+                kpis_dia = kpis_matriz(matriz_dia, mapa_chegada.get(grupo) if mapa_chegada else None)
+                with area_com_print(f"acumulado_mes_matriz_{grupo}", nome_arquivo=f"visao_diaria_{grupo}",
+                                     **_leg(f"VISÃO DIÁRIA - {grupo}")):
+                    cards_matriz_diaria(kpis_dia)
+                    st.write("")
+                    tabela_matriz_diaria(matriz_dia, f"{grupo} - {_MESES_PT[mes_mat].capitalize()}")
+                st.write("")
 
                 # Mesmo dia do mês anterior ao lado de cada dia (congelado).
                 df_dia_grupo, linha_total, rotulo_dia_anterior = _anexar_mes_anterior(

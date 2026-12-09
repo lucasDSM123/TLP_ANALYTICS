@@ -175,6 +175,9 @@ DESLOC_IGNORAR_ZERO = False
 META_PU_ALVO = 3
 META_EFICACIA_ALVO = 0.70
 META_ATRIBUICAO_ALVO = 4.0
+LIMITE_ATRIBUICAO_BAIXA = 4.01   # 4,00 ainda conta como baixa
+META_CHEGADA_ALVO = 80.0
+FERIADOS_EXTRAS = {}             # ex.: {date(2026, 9, 20): "Dia do Gaúcho"}
 
 # Backlog Reparo: acima disso (em dias de backlog) o cluster fica vermelho.
 META_BACKLOG_DIAS = 1.4
