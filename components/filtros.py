@@ -214,6 +214,10 @@ def filtros_topo(df: pd.DataFrame, ocultar: tuple = (), mostrar_gestao: bool = F
     if sel_tecnico and "Técnico" in df_filtrado.columns:
         df_filtrado = df_filtrado[df_filtrado["Técnico"].isin(sel_tecnico)]
 
+    # Base com todos os filtros MENOS o Tipo: a "Visão por Tipo" da Produção Online usa isso pra
+    # mostrar INST/DEF/DS/ME/SERV lado a lado mesmo quando um Tipo está marcado.
+    st.session_state["df_sem_filtro_tipo"] = df_filtrado
+
     if sel_tipo and "Tipo" in df_filtrado.columns:
         df_filtrado = df_filtrado[df_filtrado["Tipo"].astype(str).str.strip().isin(sel_tipo)]
 

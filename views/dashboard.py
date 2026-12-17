@@ -12,6 +12,8 @@ from components.print_button import area_com_print, legenda_producao_ou_fechamen
 from services.indicadores import Indicadores, formatar_hhmm
 from services.grupos import status_counts, matriz_producao, matriz_producao_cluster_cidade, matriz_geral_cluster, metricas_por_tecnico
 from services.analise_p import matriz_analise_p_cluster_cidade, matriz_analise_p_coordenador_supervisor_tecnico
+from components.tabela_tipo_cluster import tabela_tipo_por_cluster
+from services.matriz_tipo import METRICAS as METRICAS_TIPO, matriz_tipo_por_cluster
 import config
 
 
@@ -152,6 +154,38 @@ def _bloco_analise_p(df, indicadores):
             )
 
 
+@st.fragment
+def _secao_por_tipo():
+    """Matriz Cluster x Tipo (INST, DEF, ME, SERV nas colunas), logo no topo da Produção Online.
+
+    FRAGMENT: trocar o indicador reexecuta só este bloco. Usa a base com TODOS os filtros do
+    topo MENOS o Tipo (guardada por filtros_topo), então os tipos aparecem sempre, mesmo com
+    um Tipo marcado. A coluna/linha Total é de todos os tipos (inclui OS sem Tipo)."""
+    config.aplicar_tema_da_sessao()
+    df_tipo = st.session_state.get("df_sem_filtro_tipo")
+    if df_tipo is None or "Tipo" not in getattr(df_tipo, "columns", []):
+        return  # base sem coluna Tipo: nada a mostrar
+
+    secao_titulo(
+        "Indicadores por Tipo",
+        "Cada cluster por tipo de serviço — respeita Data, Estado, Cluster e demais filtros, "
+        "mas não o filtro Tipo",
+    )
+    metrica = st.segmented_control(
+        "Indicador", options=list(METRICAS_TIPO), default="Caixa Total", key="dashboard_tipo_metrica",
+    ) or "Caixa Total"
+    coluna, formato = METRICAS_TIPO[metrica]
+    valores, caixas = matriz_tipo_por_cluster(df_tipo, coluna)
+
+    with area_com_print(
+        "dashboard_matriz_tipo_cluster", nome_arquivo="indicadores_por_tipo",
+        **legenda_filtros(f"{metrica.upper()} POR TIPO", f"FECHAMENTO {metrica.upper()} POR TIPO", ignorar=("tipo",)),
+    ):
+        tabela_tipo_por_cluster(valores, caixas, formato)
+
+    st.divider()
+
+
 def render(df, indicadores: Indicadores):
 
     hc_real = indicadores.hc_real()
@@ -167,6 +201,9 @@ def render(df, indicadores: Indicadores):
     projecao_pu = indicadores.projecao_pu()
     pu_vivo = indicadores.pu_vivo()
     projecao_pu_vivo = indicadores.projecao_pu_vivo()
+
+    # ====== INDICADORES POR TIPO (INST / DEF / DS / ME / SERV) — primeira coisa da página ======
+    _secao_por_tipo()
 
     # ====== INDICADORES PRINCIPAIS ======
     secao_titulo("Indicadores Principais", "Visão consolidada da operação")

@@ -40,7 +40,7 @@ def _cor_eficacia(valor: float) -> str:
     return config.TLP_RED
 
 
-def tabela_matriz(df_matriz: pd.DataFrame, titulo: str, cor_titulo: str = None):
+def tabela_matriz(df_matriz: pd.DataFrame, titulo: str, cor_titulo: str = None, rotulo_grupo: str = "Cluster"):
     """
     Renderiza a matriz de produção (BA ou TT) como uma tabela HTML estilizada,
     no padrão visual único do site (cabeçalho em gradiente, números em
@@ -139,7 +139,7 @@ def tabela_matriz(df_matriz: pd.DataFrame, titulo: str, cor_titulo: str = None):
         linhas_html.append(f"<tr style='{bg}'>{celulas}</tr>")
 
     header_html = "".join(
-        f"<th style='text-align:{'left' if c == 'Cluster' else 'center'};'>{c.upper()}</th>"
+        f"<th style='text-align:{'left' if c == 'Cluster' else 'center'};'>{(rotulo_grupo if c == 'Cluster' else c).upper()}</th>"
         for c in colunas
     )
 
