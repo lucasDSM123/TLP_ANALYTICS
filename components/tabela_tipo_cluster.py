@@ -28,7 +28,7 @@ def tabela_tipo_por_cluster(valores: pd.DataFrame, caixas: pd.DataFrame, formato
         fundo = f"background:{tint};" if coluna == "Total" else ""
         return f"<td style='{fundo}{extra}'>{conteudo}</td>"
 
-    cab = "<th style='text-align:left;'>CLUSTER</th>" + "".join(f"<th>{c.upper()}</th>" for c in colunas)
+    cab = "<th style='text-align:left;'>CLUSTER</th>" + "".join(f"<th style='text-align:center;'>{c.upper()}</th>" for c in colunas)
 
     linhas = []
     for i, cluster in enumerate(valores.index):
